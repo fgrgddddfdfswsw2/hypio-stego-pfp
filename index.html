@@ -1,0 +1,277 @@
+﻿<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hypio PFP Engine // SecPortfolio v2.0</title>
+    <style>
+        body {
+            background: #0a0c10;
+            color: #e6edf3;
+            font-family: 'Consolas', 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+        .workspace {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px;
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 10px;
+            padding: 24px;
+            max-width: 840px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+        }
+        .canvas-col {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+        }
+        canvas {
+            width: 380px;
+            height: 380px;
+            border: 2px solid #238636;
+            border-radius: 6px;
+            background: #000;
+        }
+        .hash-badge {
+            font-size: 11px;
+            color: #8b949e;
+            background: #0d1117;
+            padding: 6px 10px;
+            border-radius: 4px;
+            border: 1px solid #30363d;
+            width: 360px;
+            word-break: break-all;
+            text-align: center;
+        }
+        .panel {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            min-width: 310px;
+            justify-content: space-between;
+        }
+        .layer-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: #0d1117;
+            padding: 10px 14px;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+        }
+        button {
+            background: #21262d;
+            color: #c9d1d9;
+            border: 1px solid #30363d;
+            padding: 6px 14px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-family: inherit;
+            font-weight: bold;
+            transition: 0.15s;
+        }
+        button:hover { background: #30363d; border-color: #8b949e; }
+        .btn-main { background: #238636; color: #fff; border: none; padding: 12px; width: 100%; font-size: 14px; }
+        .btn-main:hover { background: #2ea043; }
+        .btn-dl { background: #1f6feb; color: #fff; border: none; padding: 12px; width: 100%; font-size: 14px; }
+        .btn-dl:hover { background: #388bfd; }
+        .sec-box {
+            margin-top: 8px;
+            padding-top: 12px;
+            border-top: 1px dashed #30363d;
+            font-size: 12px;
+            color: #8b949e;
+        }
+    </style>
+</head>
+<body>
+
+<h2>[ HYPIO_TRAIT_MIXER // LSB_STEGO_v2.0 ]</h2>
+
+<div class="workspace">
+    <div class="canvas-col">
+        <canvas id="canvas" width="1000" height="1000"></canvas>
+        <div class="hash-badge" id="dnaHash">DNA SHA-256: calculating...</div>
+    </div>
+
+    <div class="panel">
+        <div id="controls"></div>
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+            <button class="btn-main" onclick="randomize()">🎲 RANDOMIZE TRAITS</button>
+            <button class="btn-dl" onclick="exportSignedPNG()">💾 EXPORT SIGNED PNG</button>
+        </div>
+
+        <div class="sec-box">
+            <strong>LSB Steganography Verifier:</strong><br>
+            Проверка целостности и скрытой подписи в пикселях:<br>
+            <input type="file" id="verifyInput" accept="image/png" onchange="verifyStego(event)" style="margin-top:8px;">
+            <div id="verifyResult" style="margin-top:8px; color:#58a6ff;"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+    const config = {
+        bg:      ['assets/bg/1.png', 'assets/bg/2.png'],
+        body:    ['assets/body/1.png'],
+        glasses: [null, 'assets/glasses/1.png', 'assets/glasses/2.png'],
+        hat:     [null, 'assets/hat/1.png', 'assets/hat/2.png'],
+        weapon:  [null, 'assets/weapon/1.png', 'assets/weapon/2.png']
+    };
+
+    const transforms = {
+        bg:      { x: 0,   y: 0,    s: 1 },
+        body:    { x: 0,   y: 0,    s: 1 },
+        glasses: { x: 24,  y: -7,   s: 0.4 },
+        hat:     { x: 24,  y: -346, s: 0.4 },
+        weapon:  { x: 117, y: 272,  s: 0.45 }
+    };
+
+    const layerOrder = ['bg', 'body', 'glasses', 'hat', 'weapon'];
+    const state = { bg: 1, body: 0, glasses: 1, hat: 2, weapon: 1 };
+    const imageCache = {};
+
+    const controlsDiv = document.getElementById('controls');
+    layerOrder.forEach(layer => {
+        const row = document.createElement('div');
+        row.className = 'layer-row';
+        row.innerHTML = `
+            <span>${layer.toUpperCase()}: <b id="lbl_${layer}">0</b></span>
+            <div>
+                <button onclick="step('${layer}', -1)">◀</button>
+                <button onclick="step('${layer}', 1)">▶</button>
+            </div>
+        `;
+        controlsDiv.appendChild(row);
+    });
+
+    function loadImage(src) {
+        return new Promise((resolve) => {
+            if (!src) return resolve(null);
+            if (imageCache[src]) return resolve(imageCache[src]);
+            const img = new Image();
+            img.onload = () => { imageCache[src] = img; resolve(img); };
+            img.onerror = () => resolve(null);
+            img.src = src;
+        });
+    }
+
+    async function updateDNAHash() {
+        const dnaString = JSON.stringify(state);
+        const msgBuffer = new TextEncoder().encode(dnaString);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        document.getElementById('dnaHash').innerText = 'TRAIT_DNA_SHA256: ' + hashHex.slice(0, 32) + '...';
+        return hashHex;
+    }
+
+    async function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const layer of layerOrder) {
+            const src = config[layer][state[layer]];
+            document.getElementById(`lbl_${layer}`).innerText = `${state[layer] + 1}/${config[layer].length}`;
+            const img = await loadImage(src);
+            if (img) {
+                const t = transforms[layer];
+                const w = canvas.width * t.s;
+                const h = canvas.height * t.s;
+                const x = (canvas.width - w) / 2 + t.x;
+                const y = (canvas.height - h) / 2 + t.y;
+                ctx.drawImage(img, x, y, w, h);
+            }
+        }
+        await updateDNAHash();
+    }
+
+    function step(layer, dir) {
+        const len = config[layer].length;
+        state[layer] = (state[layer] + dir + len) % len;
+        render();
+    }
+
+    function randomize() {
+        layerOrder.forEach(layer => {
+            state[layer] = Math.floor(Math.random() * config[layer].length);
+        });
+        render();
+    }
+
+    function embedWatermark(signature) {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const data = imgData.data;
+        const fullText = signature + '\0';
+        let bitIndex = 0;
+        for (let i = 0; i < fullText.length; i++) {
+            const charCode = fullText.charCodeAt(i);
+            for (let b = 7; b >= 0; b--) {
+                const bit = (charCode >> b) & 1;
+                data[(bitIndex * 4) + 2] = (data[(bitIndex * 4) + 2] & 0xFE) | bit;
+                bitIndex++;
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    function verifyStego(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const img = new Image();
+            img.onload = function() {
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = img.width;
+                tempCanvas.height = img.height;
+                const tCtx = tempCanvas.getContext('2d');
+                tCtx.drawImage(img, 0, 0);
+                const data = tCtx.getImageData(0, 0, img.width, img.height).data;
+                let extracted = '';
+                let charCode = 0;
+                for (let bitIndex = 0; bitIndex < 3000; bitIndex++) {
+                    const bit = data[(bitIndex * 4) + 2] & 1;
+                    charCode = (charCode << 1) | bit;
+                    if ((bitIndex + 1) % 8 === 0) {
+                        if (charCode === 0) break;
+                        extracted += String.fromCharCode(charCode);
+                        charCode = 0;
+                    }
+                }
+                const resDiv = document.getElementById('verifyResult');
+                if (extracted.startsWith('HYPIO_SEC::')) {
+                    resDiv.innerText = '✅ INTEGRITY OK: ' + extracted;
+                    resDiv.style.color = '#3fb950';
+                } else {
+                    resDiv.innerText = '❌ TAMPERED OR UNSIGNED FILE';
+                    resDiv.style.color = '#f85149';
+                }
+            };
+            img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+    }
+
+    async function exportSignedPNG() {
+        const dnaHash = await updateDNAHash();
+        embedWatermark(`HYPIO_SEC::DNA_${dnaHash.slice(0,16)}::TS_${Date.now()}`);
+        const link = document.createElement('a');
+        link.download = `hypio_${Date.now()}.png`;
+        link.href = canvas.toDataURL('image/png');
+        link.click();
+    }
+
+    render();
+</script>
+</body>
+</html>

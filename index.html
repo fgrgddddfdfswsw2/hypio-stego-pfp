@@ -1,4 +1,5 @@
-﻿<!DOCTYPE html>
+﻿html
+<!DOCTYPE html>
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
@@ -143,45 +144,49 @@
     const imageCache = {};
 
     const controlsDiv = document.getElementById('controls');
-    layerOrder.forEach(layer => {
+    layerOrder.forEach(function(layer) {
         const row = document.createElement('div');
         row.className = 'layer-row';
-        row.innerHTML = `
-            <span>${layer.toUpperCase()}: <b id="lbl_${layer}">0</b></span>
-            <div>
-                <button onclick="step('${layer}', -1)">◀</button>
-                <button onclick="step('${layer}', 1)">▶</button>
-            </div>
-        `;
+        row.innerHTML = '<span>' + layer.toUpperCase() + ': <b id="lbl_' + layer + '">0</b></span>' +
+            '<div>' +
+            '<button onclick="step(\'' + layer + '\', -1)">◀</button> ' +
+            '<button onclick="step(\'' + layer + '\', 1)">▶</button>' +
+            '</div>';
         controlsDiv.appendChild(row);
     });
 
     function loadImage(src) {
-        return new Promise((resolve) => {
+        return new Promise(function(resolve) {
             if (!src) return resolve(null);
             if (imageCache[src]) return resolve(imageCache[src]);
             const img = new Image();
-            img.onload = () => { imageCache[src] = img; resolve(img); };
-            img.onerror = () => resolve(null);
+            img.onload = function() { imageCache[src] = img; resolve(img); };
+            img.onerror = function() { resolve(null); };
             img.src = src;
         });
     }
 
     async function updateDNAHash() {
         const dnaString = JSON.stringify(state);
-        const msgBuffer = new TextEncoder().encode(dnaString);
-        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
-        const hashArray = Array.from(new Uint8Array(hashBuffer));
-        const hashHex = hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
-        document.getElementById('dnaHash').innerText = 'TRAIT_DNA_SHA256: ' + hashHex.slice(0, 32) + '...';
-        return hashHex;
+        try {
+            const msgBuffer = new TextEncoder().encode(dnaString);
+            const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            const hashHex = hashArray.map(function(b) { return b.toString(16).padStart(2, '0'); }).join('');
+            document.getElementById('dnaHash').innerText = 'TRAIT_DNA_SHA256: ' + hashHex.slice(0, 32) + '...';
+            return hashHex;
+        } catch (e) {
+            const fallback = btoa(dnaString);
+            document.getElementById('dnaHash').innerText = 'TRAIT_DNA_ID: ' + fallback;
+            return fallback;
+        }
     }
 
     async function render() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         for (const layer of layerOrder) {
             const src = config[layer][state[layer]];
-            document.getElementById(`lbl_${layer}`).innerText = `${state[layer] + 1}/${config[layer].length}`;
+            document.getElementById('lbl_' + layer).innerText = (state[layer] + 1) + '/' + config[layer].length;
             const img = await loadImage(src);
             if (img) {
                 const t = transforms[layer];
@@ -202,7 +207,7 @@
     }
 
     function randomize() {
-        layerOrder.forEach(layer => {
+        layerOrder.forEach(function(layer) {
             state[layer] = Math.floor(Math.random() * config[layer].length);
         });
         render();
@@ -264,9 +269,9 @@
 
     async function exportSignedPNG() {
         const dnaHash = await updateDNAHash();
-        embedWatermark(`HYPIO_SEC::DNA_${dnaHash.slice(0,16)}::TS_${Date.now()}`);
+        embedWatermark('HYPIO_SEC::DNA_' + dnaHash.slice(0, 16) + '::TS_' + Date.now());
         const link = document.createElement('a');
-        link.download = `hypio_${Date.now()}.png`;
+        link.download = 'hypio_' + Date.now() + '.png';
         link.href = canvas.toDataURL('image/png');
         link.click();
     }
